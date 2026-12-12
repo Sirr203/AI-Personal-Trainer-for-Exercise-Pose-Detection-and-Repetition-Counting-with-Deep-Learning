@@ -20,3 +20,7 @@ Thumbs.db
 
 # Model weights are tracked on this prototype branch. The fresh-repo plan
 # moves them to GitHub Releases; do not add new large artifacts accidentally.
+# Uncomment these in the fresh public repository, where weights are release
+# assets rather than source:
+# models/*.keras
+# models/*.pkl

@@ -150,6 +150,10 @@ Removed from the main tree: `best_model.keras`, `best_model_fixed.keras`,
 The action model is ~104 MB, above GitHub's 100 MB per-file limit. The fresh
 repository plan moves all weights to a GitHub Release with SHA256 checksums;
 the prototype branch keeps them only so the refactor can be verified locally.
+See [`docs/fresh-repo.md`](docs/fresh-repo.md) for the approval-gated history
+plan, [`docs/model-checksums.txt`](docs/model-checksums.txt) for the full
+SHA256 values, and [`docs/release-checklist.md`](docs/release-checklist.md) for
+the upload and verification procedure. Nothing has been published yet.
 
 ## Results: not yet evaluated
 
