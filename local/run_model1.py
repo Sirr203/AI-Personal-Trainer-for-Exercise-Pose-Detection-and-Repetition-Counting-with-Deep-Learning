@@ -6,23 +6,13 @@ import warnings
 import math
 import os
 import mediapipe as mp
+import tensorflow as tf
+from collections import deque
 import time
-import torch
-import torch.nn as nn
-from ultralytics import YOLO
-import ultralytics.utils.loss as loss_mod
+import pygame
 
 warnings.filterwarnings('ignore')
 
-
-class DFLoss(nn.Module):
-    """Lớp DFLoss giả để tương thích ngược."""
-    def __init__(self, *args, **kwargs):
-        super().__init__()
-    def forward(self, preds, targets, *args, **kwargs):
-        return torch.tensor(0.0, device=preds.device)
-loss_mod.DFLoss = DFLoss
-    
 # --- CÁC THÀNH PHẦN CHUNG VÀ HÀM HỖ TRỢ ---
 
 mp_drawing = mp.solutions.drawing_utils
@@ -53,6 +43,10 @@ def extract_keypoints_for_details(results, important_landmarks: list):
         data.append([keypoint.x, keypoint.y, keypoint.z, keypoint.visibility])
     return np.array(data).flatten().tolist()
 
+def extract_keypoints_for_sequence(results):
+    pose = np.array([[res.x, res.y, res.z, res.visibility] for res in results.pose_landmarks.landmark]).flatten() if results.pose_landmarks else np.zeros(33*4)
+    return pose
+
 def calculate_vector_angle(vector1, vector2):
     """Tính góc giữa hai vector (tính bằng độ)."""
     dot_product = np.dot(vector1, vector2)
@@ -81,6 +75,9 @@ class BicepPoseAnalysis:
         self.stage = "down"
         self.peak_contraction_angle = 1000
         self.feedback = "GOOD" 
+        
+        # Thêm biến để theo dõi chu kì hoàn chỉnh
+        self.cycle_completed = False
 
         self.is_visible = True
         self.shoulder = None
@@ -109,15 +106,17 @@ class BicepPoseAnalysis:
         shoulder_projection = [self.shoulder[0], 1]
         ground_upper_arm_angle = int(calculate_angle(self.elbow, self.shoulder, shoulder_projection))
 
+        # Logic đếm reps mới: down -> up -> down = 1 rep
         if bicep_curl_angle > self.stage_down_threshold:
             if self.stage == "up":
                 if self.peak_contraction_angle >= self.peak_contraction_threshold:
                     self.feedback = "Peak contraction" 
                 self.peak_contraction_angle = 1000
+                # Khi chuyển từ up về down, tăng counter (hoàn thành 1 rep)
+                self.counter += 1
             self.stage = "down"
         elif bicep_curl_angle < self.stage_up_threshold and self.stage == "down":
             self.stage = "up"
-            self.counter += 1
         
         if ground_upper_arm_angle > self.loose_upper_arm_angle_threshold:
             self.feedback = "Fix elbow"
@@ -126,15 +125,23 @@ class BicepPoseAnalysis:
             self.peak_contraction_angle = bicep_curl_angle
 
 class PlankPoseAnalysis:
-    """Phân tích tư thế Plank sử dụng model."""
+    """Phân tích tư thế Plank sử dụng model và bộ đếm thời gian."""
     def __init__(self, model, scaler):
         self.model = model
         self.scaler = scaler
         self.current_status = "Model not loaded"
         self.confidence = 0.0
+        
+        # Thêm bộ đếm thời gian
+        self.timer_running = False
+        self.start_time = None
+        self.elapsed_time = 0.0
+        self.total_correct_time = 0.0
 
     def analyze_pose(self, results):
-        if not self.model or not self.scaler: return self.current_status, self.confidence
+        if not self.model or not self.scaler: 
+            return self.current_status, self.confidence, self.elapsed_time, self.total_correct_time
+        
         row = extract_keypoints_for_details(results, PLANK_IMPORTANT_LMS)
         X = np.array([row])
         X_scaled = self.scaler.transform(X)
@@ -143,7 +150,33 @@ class PlankPoseAnalysis:
         class_map = {0: "Correct", 1: "High back", 2: "Low back"}
         self.current_status = class_map.get(predicted_class, "Unknown")
         self.confidence = round(np.max(prediction_probability), 2)
-        return self.current_status, self.confidence
+        
+        # Logic đếm thời gian
+        current_time = time.time()
+        
+        if self.current_status == "Correct":
+            if not self.timer_running:
+                # Bắt đầu đếm thời gian khi tư thế đúng
+                self.timer_running = True
+                self.start_time = current_time
+            else:
+                # Cập nhật thời gian đã trôi qua
+                self.elapsed_time = current_time - self.start_time
+                self.total_correct_time += 0.033  # Tăng khoảng 1/30 giây mỗi frame
+        else:
+            if self.timer_running:
+                # Dừng đếm thời gian khi tư thế sai
+                self.timer_running = False
+                self.elapsed_time = 0.0
+        
+        return self.current_status, self.confidence, self.elapsed_time, self.total_correct_time
+    
+    def reset_timer(self):
+        """Reset bộ đếm thời gian."""
+        self.timer_running = False
+        self.start_time = None
+        self.elapsed_time = 0.0
+        self.total_correct_time = 0.0
 
 class SquatPoseAnalysis:
     """Phân tích tư thế Squat, bao gồm đếm reps và kiểm tra vị trí chân/đầu gối."""
@@ -202,10 +235,7 @@ class SquatPoseAnalysis:
         return {"counter": self.counter, "stage": self.stage, "foot_placement": self.foot_placement, "knee_placement": self.knee_placement}
 
 class LungePoseAnalysis:
-    """
-    Phân tích tư thế Lunge sử dụng 2 model và logic dựa trên luật để tăng độ ổn định.
-    - Sửa lỗi model nhận nhầm trạng thái "down" thành "init" bằng cách kiểm tra góc gối.
-    """
+    """Phân tích tư thế Lunge sử dụng 2 model: stage và error detection."""
     def __init__(self, stage_model, error_model, scaler, 
                  angle_thresholds=[60, 135], 
                  back_angle_threshold=15,
@@ -218,34 +248,13 @@ class LungePoseAnalysis:
         self.back_angle_threshold = back_angle_threshold
         self.prob_threshold = prob_threshold
         
-        # Ngưỡng góc để xác định một chân có đang gập không (dùng để sửa lỗi model)
-        self.BENT_KNEE_THRESHOLD = 160 
-        
-        # State variables
         self.counter = 0
         self.current_stage = ""
         
-        # Error flags
         self.knee_angle_error = False
         self.knee_over_toe_error = False
         self.back_posture_error = False
         self.error_model_confidence = 0.0
-
-    def _get_knee_angles(self, results):
-        """Helper: Tính và trả về góc của cả hai đầu gối."""
-        landmarks = results.pose_landmarks.landmark
-        
-        right_hip = [landmarks[mp_pose.PoseLandmark.RIGHT_HIP.value].x, landmarks[mp_pose.PoseLandmark.RIGHT_HIP.value].y]
-        right_knee = [landmarks[mp_pose.PoseLandmark.RIGHT_KNEE.value].x, landmarks[mp_pose.PoseLandmark.RIGHT_KNEE.value].y]
-        right_ankle = [landmarks[mp_pose.PoseLandmark.RIGHT_ANKLE.value].x, landmarks[mp_pose.PoseLandmark.RIGHT_ANKLE.value].y]
-        right_angle = calculate_angle(right_hip, right_knee, right_ankle)
-
-        left_hip = [landmarks[mp_pose.PoseLandmark.LEFT_HIP.value].x, landmarks[mp_pose.PoseLandmark.LEFT_HIP.value].y]
-        left_knee = [landmarks[mp_pose.PoseLandmark.LEFT_KNEE.value].x, landmarks[mp_pose.PoseLandmark.LEFT_KNEE.value].y]
-        left_ankle = [landmarks[mp_pose.PoseLandmark.LEFT_ANKLE.value].x, landmarks[mp_pose.PoseLandmark.LEFT_ANKLE.value].y]
-        left_angle = calculate_angle(left_hip, left_knee, left_ankle)
-        
-        return left_angle, right_angle
 
     def analyze_pose(self, results):
         if not all([self.stage_model, self.error_model, self.scaler]) or not results.pose_landmarks:
@@ -260,43 +269,30 @@ class LungePoseAnalysis:
         X = np.array([row])
         X_scaled = self.scaler.transform(X)
 
-        # 1. Dự đoán giai đoạn (init, mid, down)
         stage_predicted_class = self.stage_model.predict(X_scaled)[0]
         stage_prediction_probabilities = self.stage_model.predict_proba(X_scaled)[0]
         stage_confidence = round(stage_prediction_probabilities.max(), 2)
 
-        # 2. <<< CẢI TIẾN: LOGIC SỬA LỖI CHO MODEL >>>
-        # Nếu model dự đoán là "init" với độ tin cậy cao, nhưng thực tế cả 2 gối đều đang gập,
-        # thì khả năng cao đây là trạng thái "down" bị nhận nhầm.
-        if stage_predicted_class == "I" and stage_confidence >= self.prob_threshold:
-            left_knee_angle, right_knee_angle = self._get_knee_angles(results)
-            # Nếu cả hai gối đều gập (góc nhỏ hơn ngưỡng), ta ghi đè dự đoán của model
-            if left_knee_angle < self.BENT_KNEE_THRESHOLD and right_knee_angle < self.BENT_KNEE_THRESHOLD:
-                stage_predicted_class = "D"  # Ghi đè thành "down"
-                # print("LOG: Model predicted 'init', but overridden to 'down' based on knee angles.") # Dòng debug (tùy chọn)
-
-        # 3. Cập nhật trạng thái và bộ đếm
         if stage_confidence >= self.prob_threshold:
             if stage_predicted_class == "I":
                 self.current_stage = "init"
             elif stage_predicted_class == "M":
                 self.current_stage = "mid"
             elif stage_predicted_class == "D":
-                # Chỉ tăng bộ đếm khi chuyển từ "init" hoặc "mid" sang "down"
                 if self.current_stage in ["mid", "init"]:
                     self.counter += 1
                 self.current_stage = "down"
 
-        # 4. Kiểm tra lỗi CHỈ khi ở giai đoạn "down"
         if self.current_stage == "down":
             self.knee_angle_error = self._check_knee_angles(results)
             self.back_posture_error = self._check_back_posture(results)
             
             error_predicted_class = self.error_model.predict(X_scaled)[0]
+            error_prediction_probabilities = self.error_model.predict_proba(X_scaled)[0]
+            self.error_model_confidence = round(error_prediction_probabilities.max(), 2)
+            
             if error_predicted_class == "Error": 
                 self.knee_over_toe_error = True
-                error_prediction_probabilities = self.error_model.predict_proba(X_scaled)[0]
-                self.error_model_confidence = round(error_prediction_probabilities.max(), 2)
 
         return {
             "counter": self.counter,
@@ -309,13 +305,27 @@ class LungePoseAnalysis:
         }
 
     def _check_knee_angles(self, results):
-        left_angle, right_angle = self._get_knee_angles(results)
+        landmarks = results.pose_landmarks.landmark
+        
+        right_hip = [landmarks[mp_pose.PoseLandmark.RIGHT_HIP.value].x, landmarks[mp_pose.PoseLandmark.RIGHT_HIP.value].y]
+        right_knee = [landmarks[mp_pose.PoseLandmark.RIGHT_KNEE.value].x, landmarks[mp_pose.PoseLandmark.RIGHT_KNEE.value].y]
+        right_ankle = [landmarks[mp_pose.PoseLandmark.RIGHT_ANKLE.value].x, landmarks[mp_pose.PoseLandmark.RIGHT_ANKLE.value].y]
+        right_angle = calculate_angle(right_hip, right_knee, right_ankle)
+
+        left_hip = [landmarks[mp_pose.PoseLandmark.LEFT_HIP.value].x, landmarks[mp_pose.PoseLandmark.LEFT_HIP.value].y]
+        left_knee = [landmarks[mp_pose.PoseLandmark.LEFT_KNEE.value].x, landmarks[mp_pose.PoseLandmark.LEFT_KNEE.value].y]
+        left_ankle = [landmarks[mp_pose.PoseLandmark.LEFT_ANKLE.value].x, landmarks[mp_pose.PoseLandmark.LEFT_ANKLE.value].y]
+        left_angle = calculate_angle(left_hip, left_knee, left_ankle)
+
         right_error = not (self.angle_thresholds[0] <= right_angle <= self.angle_thresholds[1])
         left_error = not (self.angle_thresholds[0] <= left_angle <= self.angle_thresholds[1])
+        
         return right_error or left_error
 
     def _check_back_posture(self, results):
         landmarks = results.pose_landmarks.landmark
+        
+        nose = [landmarks[mp_pose.PoseLandmark.NOSE.value].x, landmarks[mp_pose.PoseLandmark.NOSE.value].y]
         left_shoulder = [landmarks[mp_pose.PoseLandmark.LEFT_SHOULDER.value].x, landmarks[mp_pose.PoseLandmark.LEFT_SHOULDER.value].y]
         right_shoulder = [landmarks[mp_pose.PoseLandmark.RIGHT_SHOULDER.value].x, landmarks[mp_pose.PoseLandmark.RIGHT_SHOULDER.value].y]
         left_hip = [landmarks[mp_pose.PoseLandmark.LEFT_HIP.value].x, landmarks[mp_pose.PoseLandmark.LEFT_HIP.value].y]
@@ -328,6 +338,7 @@ class LungePoseAnalysis:
         vertical_vector = [0, -1]
         
         angle_deviation = calculate_vector_angle(back_vector, vertical_vector)
+        
         return angle_deviation > self.back_angle_threshold
 
 # --- BẮT ĐẦU TÍCH HỢP CLASS SITUPPOSEANALYSIS ---
@@ -530,19 +541,28 @@ class ExerciseDetector:
         return {"bicep_left_analyzer": self.bicep_left, "bicep_right_analyzer": self.bicep_right}
 
     def _analyze_plank(self, results):
-        status, confidence = self.plank_analysis.analyze_pose(results)
-        return {"status": status, "confidence": confidence}
+        status, confidence, elapsed_time, total_correct_time = self.plank_analysis.analyze_pose(results)
+        return {
+            "status": status, 
+            "confidence": confidence,
+            "elapsed_time": elapsed_time,
+            "total_correct_time": total_correct_time
+        }
 
     def _analyze_squat(self, results, **kwargs):
         return self.squat_analysis.analyze_pose(results, **kwargs)
+    
+def play_error_sound(error_sound, last_error_time, error_cooldown):
+    """Phát âm thanh lỗi với cooldown để tránh spam"""
+    current_time = time.time()
+    if error_sound and (current_time - last_error_time) > error_cooldown:
+        error_sound.play()
+        return current_time
+    return last_error_time
 
 def main():
     VIDEO_PATH = '1607.mp4'  
-    OUTPUT_VIDEO_PATH = 'output.mp4'
-    
-    YOLO_MODEL_PATH = 'model/best.pt'
-    CONFIDENCE_THRESHOLD = 0.25
-    
+    ACTION_MODEL_PATH = 'model/best_model_2307.keras'
     DETAIL_MODEL_PATHS = {
         'bicep_model': "model/bicep_KNN_model.pkl", 'bicep_scaler': "model/bicep_input_scaler.pkl",
         'plank_model': "model/plank_LR_model.pkl", 'plank_scaler': "model/plank_input_scaler.pkl",
@@ -552,194 +572,157 @@ def main():
         'lunge_scaler': "model/lunge_input_scaler.pkl"
     }
     
-    # THIẾT LẬP YOLO (thêm sau các định nghĩa path)
-    device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    print(f"Sử dụng thiết bị: {device}")
+    # Khởi tạo pygame mixer cho âm thanh
+    pygame.mixer.init()
+    try:
+        error_sound = pygame.mixer.Sound("sound.mp3")
+    except:
+        print("Không thể tải file sound.mp3")
+        error_sound = None   
+    # Biến để tránh phát âm thanh liên tục
+    last_error_time = 0
+    error_cooldown = 0.5  # 1 giây cooldown giữa các lần phát âm thanh
     
-    yolo_model = YOLO(YOLO_MODEL_PATH)
-    yolo_model.model.fuse()
-    yolo_model.to(device)
-    
-    use_half = (device == 'cuda')
-    if use_half:
-        yolo_model.model.half()
-
-    yolo_colors = [
-        (255, 0, 0),    # Lớp 0 - Đỏ
-        (0, 255, 0),    # Lớp 1 - Xanh lá
-        (0, 0, 255),    # Lớp 2 - Xanh dương
-        (255, 255, 0),  # Lớp 3 - Vàng
-        (0, 255, 255),  # Lớp 4 - Cyan
-    ]
-    
-    #####
     VISIBILITY_THRESHOLD = 0.6
     FOOT_SHOULDER_RATIO_THRESHOLDS, KNEE_FOOT_RATIO_THRESHOLDS = [1.2, 2.8], {"up": [0.5, 1.0], "down": [0.7, 1.1]}
     
-    if not os.path.exists(YOLO_MODEL_PATH):
-        print(f"Lỗi: Không tìm thấy file YOLO model '{YOLO_MODEL_PATH}'.")
-        return
-    
-    frame_counter = 0
-    current_detected_exercise = "Detecting..."
-    detection_confidence = 0.0
+    if not os.path.exists(ACTION_MODEL_PATH): print(f"Lỗi: Không tìm thấy file model '{ACTION_MODEL_PATH}'."); return
+    action_model = tf.keras.models.load_model(ACTION_MODEL_PATH)
+
+    actions, sequence = np.array(['curl', 'lunge', 'plank', 'situp', 'squat']), deque(maxlen=30)
+    prediction_threshold = 0.4
+    frame_counter, INFERENCE_INTERVAL = 0, 5
+    last_predicted_action, last_confidence = "DETECTING...", 0.0
 
     detector = ExerciseDetector(DETAIL_MODEL_PATHS)
     cap = cv2.VideoCapture(VIDEO_PATH)
-    if not cap.isOpened(): 
-        print(f"Lỗi: Không thể mở video/webcam tại '{VIDEO_PATH}'")
-        return
+    if not cap.isOpened(): print(f"Lỗi: Không thể mở video/webcam tại '{VIDEO_PATH}'"); return
     prev_time = 0
-    
-    input_fps = cap.get(cv2.CAP_PROP_FPS)
-    output_width, output_height = 1080, 720
-    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
-    out_writer = cv2.VideoWriter(OUTPUT_VIDEO_PATH, fourcc, input_fps, (output_width, output_height))
-    print(f"Đang lưu video output vào '{OUTPUT_VIDEO_PATH}' với kích thước {output_width}x{output_height}, FPS={input_fps}")
-    
+
     with mp_pose.Pose(min_detection_confidence=0.5, min_tracking_confidence=0.5) as pose:
-        # SỬA VÒNG LẶP WHILE - THÊM YOLO DETECTION
-        with torch.no_grad():  # Thêm context manager cho YOLO
-            while cap.isOpened():
-                ret, frame = cap.read()
-                if not ret: 
-                    print("Hết video hoặc không thể đọc frame."); break
-                
-                frame = cv2.flip(frame, -1)
-                
-                # THÊM YOLO DETECTION TRƯỚC POSE DETECTION
-                yolo_results = yolo_model.predict(
-                    source=frame,
-                    device=device,
-                    half=use_half,
-                    conf=CONFIDENCE_THRESHOLD,
-                    verbose=False
-                )[0]
-                
-                if yolo_results.boxes:
-                    # Lấy detection có confidence cao nhất
-                    best_detection = None
-                    best_conf = 0
-                    
-                    for box in yolo_results.boxes:
-                        conf = float(box.conf[0])
-                        if conf > best_conf:
-                            best_conf = conf
-                            cls_id = int(box.cls[0])
-                            class_name = yolo_model.names[cls_id]
-                            best_detection = class_name
-                            
-                    
-                    if best_detection:
-                        # Map class names từ YOLO sang exercise names
-                        exercise_mapping = {
-                            'bicep': 'Bicep Curl',
-                            'lunge': 'Lunge', 
-                            'plank': 'Plank',
-                            'situp': 'Situp',
-                            'squat': 'Squat'
-                        }
-                        
-                        mapped_exercise = exercise_mapping.get(best_detection, best_detection.title())
-                        if current_detected_exercise != mapped_exercise:
-                            detector.set_exercise_type(mapped_exercise)
-                            current_detected_exercise = mapped_exercise
-                        detection_confidence = best_conf
-                        
-                image = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-                image.flags.writeable = False
-                results = pose.process(image)
-                image.flags.writeable = True
-                image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+        while cap.isOpened():
+            ret, frame = cap.read()
+            if not ret: print("Hết video hoặc không thể đọc frame."); break
             
-                if results.pose_landmarks:
-                    mp_drawing.draw_landmarks(image, results.pose_landmarks, mp_pose.POSE_CONNECTIONS,
-                        mp_drawing.DrawingSpec(color=(244, 117, 66), thickness=2, circle_radius=2),
-                        mp_drawing.DrawingSpec(color=(245, 66, 230), thickness=2, circle_radius=1))
-                    
-                    analysis_result = detector.analyze_exercise(results, 
-                                                              foot_shoulder_thresholds=FOOT_SHOULDER_RATIO_THRESHOLDS, 
-                                                              knee_foot_thresholds=KNEE_FOOT_RATIO_THRESHOLDS, 
-                                                              visibility_threshold=VISIBILITY_THRESHOLD)
+            # Lật frame nếu cần (ví dụ video situp_demo.mp4 quay đúng chiều)
+            frame = cv2.flip(frame, -1) 
+            
+            image = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB); image.flags.writeable = False
+            results = pose.process(image); image.flags.writeable = True
+            image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
+            
+            if results.pose_landmarks:
+                mp_drawing.draw_landmarks(image, results.pose_landmarks, mp_pose.POSE_CONNECTIONS,
+                    mp_drawing.DrawingSpec(color=(244, 117, 66), thickness=2, circle_radius=2),
+                    mp_drawing.DrawingSpec(color=(245, 66, 230), thickness=2, circle_radius=1))
 
-                    # --- GIAO DIỆN HIỂN THỊ ---
-                    cv2.rectangle(image, (0, 0), (700, 160), (245, 117, 16), -1) # Tăng chiều cao hộp thoại
-                    cv2.putText(image, f"MODE: {detector.current_exercise}", (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
-                    cv2.putText(image, f"DETECTED: {current_detected_exercise.upper()} ({detection_confidence:.2f})", (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
-
-                    if detector.current_exercise == "Bicep Curl" and analysis_result:
-                        left_analyzer = analysis_result['bicep_left_analyzer']
-                        right_analyzer = analysis_result['bicep_right_analyzer']
-                        cv2.putText(image, f"LEFT REPS: {left_analyzer.counter}", (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
-                        cv2.putText(image, f"RIGHT REPS: {right_analyzer.counter}", (280, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
-                        cv2.putText(image, f"LEFT STAGE: {left_analyzer.stage}", (280, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
-                        cv2.putText(image, f"RIGHT STAGE: {right_analyzer.stage}", (480, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
-                        feedback_left = left_analyzer.feedback
-                        color_left = (0, 0, 255) if feedback_left != "GOOD" else (0, 255, 0)
-                        cv2.putText(image, f"L-STATUS: {feedback_left}", (10, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color_left, 2, cv2.LINE_AA)
-                        feedback_right = right_analyzer.feedback
-                        color_right = (0, 0, 255) if feedback_right != "GOOD" else (0, 255, 0)
-                        cv2.putText(image, f"R-STATUS: {feedback_right}", (280, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color_right, 2, cv2.LINE_AA)
-
-                    elif detector.current_exercise == "Plank" and analysis_result:
-                        status = analysis_result['status']
-                        confidence = analysis_result['confidence']
-                        color = (0, 255, 0) if status == "Correct" else (0, 0, 255)
-                        cv2.putText(image, f"STATUS: {status} ({confidence:.2f})", (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
-
-                    elif detector.current_exercise == "Squat" and analysis_result:
-                        cv2.putText(image, f"COUNT: {analysis_result['counter']}", (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
-                        cv2.putText(image, f"STAGE: {analysis_result['stage']}", (150, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
-                        foot_status = analysis_result['foot_placement']
-                        foot_color = (0, 255, 0) if foot_status == "Correct" else (0, 0, 255)
-                        cv2.putText(image, f"FOOT: {foot_status}", (10, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.6, foot_color, 2, cv2.LINE_AA)
-                        knee_status = analysis_result['knee_placement']
-                        knee_color = (0, 255, 0) if knee_status == "Correct" else (0, 0, 255)
-                        cv2.putText(image, f"KNEE: {knee_status}", (200, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.6, knee_color, 2, cv2.LINE_AA)
-                    
-                    elif detector.current_exercise == "Lunge" and analysis_result:
-                        cv2.putText(image, f"COUNT: {analysis_result['counter']}", (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
-                        cv2.putText(image, f"STAGE: {analysis_result['stage']} ({analysis_result['stage_confidence']:.2f})", (200, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
-                        angle_status = "GOOD" if not analysis_result['knee_angle_error'] else "KNEE ANGLE ERROR"
-                        angle_color = (0, 255, 0) if not analysis_result['knee_angle_error'] else (0, 0, 255)
-                        cv2.putText(image, f"KNEE: {angle_status}", (10, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.6, angle_color, 2, cv2.LINE_AA)
-                        kot_status = "GOOD" if not analysis_result['knee_over_toe_error'] else "KNEE OVER TOE"
-                        kot_color = (0, 255, 0) if not analysis_result['knee_over_toe_error'] else (0, 0, 255)
-                        cv2.putText(image, f"POS: {kot_status}", (200, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.6, kot_color, 2, cv2.LINE_AA)
-                        back_status = "GOOD" if not analysis_result['back_posture_error'] else "BACK ERROR"
-                        back_color = (0, 255, 0) if not analysis_result['back_posture_error'] else (0, 0, 255)
-                        cv2.putText(image, f"BACK: {back_status}", (350, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.6, back_color, 2, cv2.LINE_AA)
-
-                    elif detector.current_exercise == "Situp" and analysis_result:
-                        cv2.putText(image, f"COUNT: {analysis_result['counter']}", (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
-                        cv2.putText(image, f"STAGE: {analysis_result['stage'].upper()}", (220, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
-                        cv2.putText(image, f"ANGLE: {analysis_result['body_angle']}", (420, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
-                        
-                        back_status = "GOOD" if not analysis_result['back_angle_error'] else "TOO LOW"
-                        back_color = (0, 255, 0) if not analysis_result['back_angle_error'] else (0, 0, 255)
-                        cv2.putText(image, f"BACK: {back_status}", (10, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.6, back_color, 2, cv2.LINE_AA)
-                        
-                        leg_status = "STABLE" if not analysis_result['leg_stability_error'] else "UNSTABLE"
-                        leg_color = (0, 255, 0) if not analysis_result['leg_stability_error'] else (0, 0, 255)
-                        cv2.putText(image, f"LEGS: {leg_status}", (150, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.6, leg_color, 2, cv2.LINE_AA)
-                        
-                        feedback_msg = detector.situp_analysis.get_feedback_message()
-                        feedback_color = (0, 255, 0) if feedback_msg == "Good form" else (0, 255, 255)
-                        cv2.putText(image, f"FEEDBACK: {feedback_msg}", (10, 145), cv2.FONT_HERSHEY_SIMPLEX, 0.6, feedback_color, 2, cv2.LINE_AA)
-
-                curr_time = time.time()
-                if prev_time > 0: fps = 1 / (curr_time - prev_time); cv2.putText(image, f"FPS: {int(fps)}", (image.shape[1] - 100, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
-                prev_time = curr_time
+                keypoints = extract_keypoints_for_sequence(results); sequence.append(keypoints)
+                if len(sequence) == 30 and frame_counter % INFERENCE_INTERVAL == 0:
+                    res = action_model.predict(np.expand_dims(list(sequence), axis=0), verbose=0)[0]
+                    confidence = np.max(res)
+                    if confidence > prediction_threshold:
+                        action = actions[np.argmax(res)]
+                        if last_predicted_action != action: detector.set_exercise_type(action.replace('curl', 'Bicep Curl').title())
+                        last_predicted_action, last_confidence = action, confidence
+                    else: last_predicted_action, last_confidence = "DETECTING...", confidence
                 
-                image = cv2.resize(image, (output_width, output_height))
-                cv2.imshow('AI Exercise Coach', image)
-                out_writer.write(image)
-                frame_counter += 1
+                analysis_result = detector.analyze_exercise(results, foot_shoulder_thresholds=FOOT_SHOULDER_RATIO_THRESHOLDS, knee_foot_thresholds=KNEE_FOOT_RATIO_THRESHOLDS, visibility_threshold=VISIBILITY_THRESHOLD)
 
-                if cv2.waitKey(1) & 0xFF == ord('q'): break
+                # --- GIAO DIỆN HIỂN THỊ ---
+                cv2.rectangle(image, (0, 0), (700, 160), (245, 117, 16), -1) # Tăng chiều cao hộp thoại
+                cv2.putText(image, f"MODE: {detector.current_exercise}", (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+                cv2.putText(image, f"ACTION: {last_predicted_action.upper()} ({last_confidence:.2f})", (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
 
+                if detector.current_exercise == "Bicep Curl" and analysis_result:
+                    left_analyzer = analysis_result['bicep_left_analyzer']
+                    right_analyzer = analysis_result['bicep_right_analyzer']
+                    cv2.putText(image, f"LEFT REPS: {left_analyzer.counter}", (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+                    cv2.putText(image, f"RIGHT REPS: {right_analyzer.counter}", (280, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+                    cv2.putText(image, f"LEFT STAGE: {left_analyzer.stage}", (280, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
+                    cv2.putText(image, f"RIGHT STAGE: {right_analyzer.stage}", (480, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2, cv2.LINE_AA)
+                    feedback_left = left_analyzer.feedback
+                    color_left = (0, 0, 255) if feedback_left != "GOOD" else (0, 255, 0)
+                    cv2.putText(image, f"L-STATUS: {feedback_left}", (10, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color_left, 2, cv2.LINE_AA)
+                    feedback_right = right_analyzer.feedback
+                    color_right = (0, 0, 255) if feedback_right != "GOOD" else (0, 255, 0)
+                    cv2.putText(image, f"R-STATUS: {feedback_right}", (280, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color_right, 2, cv2.LINE_AA)
+                    # Phát âm thanh khi có lỗi
+                    if (feedback_left != "GOOD" and feedback_left != "Peak contraction") or \
+                    (feedback_right != "GOOD" and feedback_right != "Peak contraction"):
+                        last_error_time = play_error_sound(error_sound, last_error_time, error_cooldown)
+
+                elif detector.current_exercise == "Plank" and analysis_result:
+                    status = analysis_result['status']
+                    confidence = analysis_result['confidence']
+                    total_time = analysis_result['total_correct_time'] # Lấy giá trị thời gian
+                    # Hiển thị trạng thái (đúng/sai)
+                    color = (0, 255, 0) if status == "Correct" else (0, 0, 255)
+                    cv2.putText(image, f"STATUS: {status} ({confidence:.2f})", (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
+                    # Hiển thị bộ đếm thời gian
+                    cv2.putText(image, f"TIME: {total_time:.1f} s", (350, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+                    # Phát âm thanh khi có lỗi
+                    if status != "Correct":
+                        last_error_time = play_error_sound(error_sound, last_error_time, error_cooldown)
+
+                elif detector.current_exercise == "Squat" and analysis_result:
+                    cv2.putText(image, f"COUNT: {analysis_result['counter']}", (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+                    cv2.putText(image, f"STAGE: {analysis_result['stage']}", (150, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+                    foot_status = analysis_result['foot_placement']
+                    foot_color = (0, 255, 0) if foot_status == "Correct" else (0, 0, 255)
+                    cv2.putText(image, f"FOOT: {foot_status}", (10, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.6, foot_color, 2, cv2.LINE_AA)
+                    knee_status = analysis_result['knee_placement']
+                    knee_color = (0, 255, 0) if knee_status == "Correct" else (0, 0, 255)
+                    cv2.putText(image, f"KNEE: {knee_status}", (200, 120), cv2.FONT_HERSHEY_SIMPLEX, 0.6, knee_color, 2, cv2.LINE_AA)
+                    # Phát âm thanh khi có lỗi
+                    if foot_status != "Correct" or knee_status != "Correct":
+                        last_error_time = play_error_sound(error_sound, last_error_time, error_cooldown)
+                               
+                elif detector.current_exercise == "Lunge" and analysis_result:
+                    cv2.putText(image, f"COUNT: {analysis_result['counter']}", (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+                    cv2.putText(image, f"STAGE: {analysis_result['stage']} ({analysis_result['stage_confidence']:.2f})", (200, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+                    angle_status = "GOOD" if not analysis_result['knee_angle_error'] else "KNEE ANGLE ERROR"
+                    angle_color = (0, 255, 0) if not analysis_result['knee_angle_error'] else (0, 0, 255)
+                    cv2.putText(image, f"KNEE: {angle_status}", (10, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.6, angle_color, 2, cv2.LINE_AA)
+                    kot_status = "GOOD" if not analysis_result['knee_over_toe_error'] else "KNEE OVER TOE"
+                    kot_color = (0, 255, 0) if not analysis_result['knee_over_toe_error'] else (0, 0, 255)
+                    cv2.putText(image, f"POS: {kot_status}", (200, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.6, kot_color, 2, cv2.LINE_AA)
+                    back_status = "GOOD" if not analysis_result['back_posture_error'] else "BACK ERROR"
+                    back_color = (0, 255, 0) if not analysis_result['back_posture_error'] else (0, 0, 255)
+                    cv2.putText(image, f"BACK: {back_status}", (350, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.6, back_color, 2, cv2.LINE_AA)
+                    # Phát âm thanh khi có lỗi
+                    if analysis_result['knee_angle_error'] or analysis_result['knee_over_toe_error'] or \
+                    analysis_result['back_posture_error']:
+                        last_error_time = play_error_sound(error_sound, last_error_time, error_cooldown)
+
+                elif detector.current_exercise == "Situp" and analysis_result:
+                    cv2.putText(image, f"COUNT: {analysis_result['counter']}", (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+                    cv2.putText(image, f"STAGE: {analysis_result['stage'].upper()}", (220, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+                    cv2.putText(image, f"ANGLE: {analysis_result['body_angle']}", (420, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2, cv2.LINE_AA)
+                    back_status = "GOOD" if not analysis_result['back_angle_error'] else "TOO LOW"
+                    back_color = (0, 255, 0) if not analysis_result['back_angle_error'] else (0, 0, 255)
+                    cv2.putText(image, f"BACK: {back_status}", (10, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.6, back_color, 2, cv2.LINE_AA)
+                    leg_status = "STABLE" if not analysis_result['leg_stability_error'] else "UNSTABLE"
+                    leg_color = (0, 255, 0) if not analysis_result['leg_stability_error'] else (0, 0, 255)
+                    cv2.putText(image, f"LEGS: {leg_status}", (150, 115), cv2.FONT_HERSHEY_SIMPLEX, 0.6, leg_color, 2, cv2.LINE_AA)
+                    feedback_msg = detector.situp_analysis.get_feedback_message()
+                    feedback_color = (0, 255, 0) if feedback_msg == "Good form" else (0, 255, 255)
+                    cv2.putText(image, f"FEEDBACK: {feedback_msg}", (10, 145), cv2.FONT_HERSHEY_SIMPLEX, 0.6, feedback_color, 2, cv2.LINE_AA)
+                    # Phát âm thanh khi có lỗi
+                    if analysis_result['back_angle_error'] or analysis_result['leg_stability_error']:
+                        last_error_time = play_error_sound(error_sound, last_error_time, error_cooldown)
+
+            curr_time = time.time()
+            if prev_time > 0: fps = 1 / (curr_time - prev_time); cv2.putText(image, f"FPS: {int(fps)}", (image.shape[1] - 100, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+            prev_time = curr_time
+            
+            # image = cv2.resize(image, (1080, 720))
+            cv2.imshow('AI Exercise Coach', image)
+            frame_counter += 1
+
+            if cv2.waitKey(1) & 0xFF == ord('q'): break
+
+    pygame.mixer.quit()
     cap.release()
-    out_writer.release()
     cv2.destroyAllWindows()
 
 if __name__ == "__main__":
