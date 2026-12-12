@@ -174,7 +174,8 @@ The evaluation plan:
    ```
 
 3. Run [`scripts/evaluate_reps.py`](scripts/evaluate_reps.py) with the same
-   model directory and orientation flags used for the clips.
+   model directory and orientation flags used for the clips. Relative clip
+   paths in the manifest are resolved from the manifest's directory.
 4. Report **MAE** and **exact-match rate per exercise**, with the number of
    clips and recording conditions. Bicep curl is scored on the larger of the
    left/right counts because one arm may be occluded. Plank is a hold timer, not
@@ -183,8 +184,10 @@ The evaluation plan:
 5. For form feedback, label form segments and report a confusion matrix
    separately. That is future work; no such labels exist yet.
 
-Until those numbers exist, treat every count as a prototype output and prefer
-`--exercise` for deterministic demos.
+The harness itself was smoke-tested on a synthetic zero-rep clip. That verifies
+the plumbing only; it is not an accuracy result. Until real clips are scored,
+treat every count as a prototype output and prefer `--exercise` for
+deterministic demos.
 
 ## Reliability fixes in P0
 
@@ -253,6 +256,7 @@ src/ai_trainer/
   landmarks.py    MediaPipe feature orders and extraction
   classifier.py   sliding-window action classifier
   labels.py       labels.json loader and experimental warnings
+  evaluation.py   manifest validation, rep metrics, result CSV
   rendering.py    overlay panels
 scripts/
   probe_labels.py empirical label mapping on known clips
