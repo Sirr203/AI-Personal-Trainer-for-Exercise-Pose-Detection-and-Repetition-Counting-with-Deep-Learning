@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ai-personal-trainer"
+version = "0.1.0"
+description = "AI personal trainer for exercise pose detection and repetition counting with MediaPipe and Keras."
+readme = "README.md"
+requires-python = ">=3.10,<3.11"
+license = { text = "MIT" }
+authors = [{ name = "AI Personal Trainer contributors" }]
+classifiers = [
+    "Programming Language :: Python :: 3.10",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+dependencies = [
+    "tensorflow==2.16.1",
+    "keras==3.10.0",
+    "mediapipe==0.10.7",
+    "numpy==1.24.3",
+    "opencv-contrib-python==4.11.0.86",
+    "scikit-learn==1.1.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.3",
+]
+sound = ["pygame==2.6.1"]
+
+[project.scripts]
+ai-trainer = "ai_trainer.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+extend-exclude = ["archive"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "model: requires the model weights in models/",
+    "smoke: end-to-end video smoke test",
+]
