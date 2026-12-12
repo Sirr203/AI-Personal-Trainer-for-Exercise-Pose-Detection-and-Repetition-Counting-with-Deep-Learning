@@ -13,7 +13,13 @@ import mediapipe as mp
 from .classifier import ActionClassifier, load_action_model
 from .detector import ExerciseDetector
 from .geometry import transform_frame
-from .labels import ACTION_MODEL_FILE, ACTION_TO_EXERCISE, MODE_SWITCH_VOTES
+from .labels import (
+    ACTION_MODEL_FILE,
+    ACTION_TO_EXERCISE,
+    MODE_SWITCH_VOTES,
+    LabelConfig,
+    load_label_config,
+)
 from .rendering import draw_overlay
 
 mp_drawing = mp.solutions.drawing_utils
@@ -36,8 +42,10 @@ def process_video(
     mirror: bool = False,
     forced_exercise: str | None = None,
     max_frames: int | None = None,
+    label_config: LabelConfig | None = None,
 ) -> dict[str, Any]:
     """Process a video file or camera index and return a run summary."""
+    config = label_config or load_label_config()
     action_model_path = model_dir / ACTION_MODEL_FILE
     action_model = load_action_model(action_model_path)
     if action_model is None and forced_exercise is None:
@@ -46,8 +54,8 @@ def process_video(
             "Use --model-dir or pass --exercise to force a mode."
         )
 
-    detector = ExerciseDetector.from_model_dir(model_dir)
-    classifier = ActionClassifier(action_model)
+    detector = ExerciseDetector.from_model_dir(model_dir, label_config=config)
+    classifier = ActionClassifier(action_model, labels=config.action_labels)
 
     if forced_exercise is not None:
         detector.set_exercise_type(forced_exercise)
@@ -205,6 +213,7 @@ def process_video(
             "source_fps": round(source_fps, 3),
             "output": str(output_path) if output_path is not None else None,
             "forced_exercise": forced_exercise,
+            "labels_source": config.source,
         }
     )
     return summary

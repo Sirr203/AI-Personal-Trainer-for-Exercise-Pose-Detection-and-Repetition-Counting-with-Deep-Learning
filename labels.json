@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "updated": "2026-12-13",
+  "_about": "Mappings used by src/ai_trainer. Status values: confirmed_empirically, confirmed_model_metadata, unverified, disabled. Do not promote a status without running scripts/probe_labels.py on known clips.",
+  "action_classes": {
+    "status": "confirmed_empirically",
+    "evidence": "Overlays in the project demo 'test3 LSTM.mp4' show LUNGE at t=7s, SQUAT at t=15s, SITUP at t=48s, and CURL at t=74s. Plank is index 2 by elimination; the model has five outputs.",
+    "classes": {
+      "0": "curl",
+      "1": "lunge",
+      "2": "plank",
+      "3": "situp",
+      "4": "squat"
+    }
+  },
+  "detail": {
+    "plank_status": {
+      "status": "unverified",
+      "classes": {
+        "0": "correct",
+        "1": "high_back",
+        "2": "low_back"
+      },
+      "_notes": "Legacy order from the original prototype. It is used only to decide whether the timer runs. Verify with known-good and known-bad plank clips before trusting the form labels."
+    },
+    "squat_stage": {
+      "status": "unverified",
+      "classes": {
+        "0": "down",
+        "1": "up"
+      },
+      "_notes": "Legacy fallback from the original prototype. A reversed mapping would swap the rep-count direction. Verify with a known squat clip."
+    },
+    "lunge_stage": {
+      "status": "confirmed_model_metadata",
+      "classes": {
+        "D": "down",
+        "I": "init",
+        "M": "mid"
+      },
+      "_notes": "The SVC exposes classes_ == ['D', 'I', 'M']; the prototype maps these to down/init/mid."
+    },
+    "lunge_knee_over_toe": {
+      "status": "disabled",
+      "enabled": false,
+      "classes": {
+        "0": "unknown",
+        "1": "unknown"
+      },
+      "_notes": "The LR model exposes numeric classes [0, 1]. The legacy code compared the prediction with the string 'Error', so the check could never fire. Disabled until a known-good/known-bad probe establishes which numeric class means error."
+    }
+  },
+  "feature_contracts": {
+    "action": {
+      "model": "best_model_2307.keras",
+      "sequence_length": 30,
+      "landmarks": 33,
+      "values_per_landmark": 4,
+      "input_features": 132,
+      "classes": 5
+    },
+    "bicep": {
+      "model": null,
+      "method": "angle heuristic",
+      "landmarks": 9,
+      "values_per_landmark": 4,
+      "input_features": 36,
+      "classes": 0
+    },
+    "plank": {
+      "model": "plank_LR_model.pkl",
+      "scaler": "plank_input_scaler.pkl",
+      "landmarks": 17,
+      "values_per_landmark": 4,
+      "input_features": 68,
+      "classes": 3
+    },
+    "squat": {
+      "model": "squat_LR_model.pkl",
+      "scaler": null,
+      "landmarks": 9,
+      "values_per_landmark": 4,
+      "input_features": 36,
+      "classes": 2
+    },
+    "lunge_stage": {
+      "model": "lunge_stage_SVC_model.pkl",
+      "scaler": "lunge_input_scaler.pkl",
+      "landmarks": 13,
+      "values_per_landmark": 4,
+      "input_features": 52,
+      "classes": 3
+    },
+    "lunge_error": {
+      "model": "lunge_err_LR_model.pkl",
+      "scaler": "lunge_input_scaler.pkl",
+      "landmarks": 13,
+      "values_per_landmark": 4,
+      "input_features": 52,
+      "classes": 2,
+      "status": "disabled"
+    }
+  }
+}

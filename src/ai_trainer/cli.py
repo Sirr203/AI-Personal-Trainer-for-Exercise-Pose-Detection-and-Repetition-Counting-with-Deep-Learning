@@ -9,7 +9,7 @@ from collections.abc import Sequence
 
 from . import __version__
 from .detector import resolve_model_dir
-from .labels import EXERCISE_CHOICES
+from .labels import EXERCISE_CHOICES, load_label_config, warn_experimental
 from .pipeline import parse_source, process_video
 
 
@@ -35,6 +35,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--model-dir",
         default=None,
         help="Directory containing best_model_2307.keras and the detail models.",
+    )
+    parser.add_argument(
+        "--labels",
+        default=None,
+        help="Path to labels.json (default: repository root or current directory).",
     )
     parser.add_argument(
         "--output",
@@ -79,6 +84,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     model_dir = resolve_model_dir(args.model_dir)
     forced_exercise = None if args.exercise == "auto" else args.exercise
     try:
+        label_config = load_label_config(args.labels)
+        warn_experimental(label_config)
         summary = process_video(
             source=parse_source(args.source),
             model_dir=model_dir,
@@ -88,6 +95,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             mirror=args.mirror,
             forced_exercise=forced_exercise,
             max_frames=args.max_frames,
+            label_config=label_config,
         )
     except (FileNotFoundError, RuntimeError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)

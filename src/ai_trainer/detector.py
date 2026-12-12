@@ -21,9 +21,9 @@ from .labels import (
     FOOT_SHOULDER_RATIO_THRESHOLDS,
     KNEE_FOOT_RATIO_THRESHOLDS,
     MODEL_FILES,
-    PLANK_STATUS,
-    SQUAT_STAGE,
     VISIBILITY_THRESHOLD,
+    LabelConfig,
+    load_label_config,
 )
 
 
@@ -59,35 +59,40 @@ class ExerciseDetector:
     def __init__(
         self,
         models: Mapping[str, Any],
-        plank_status_names: Mapping[int, str] | None = None,
-        squat_stage_names: Mapping[int, str] | None = None,
+        label_config: LabelConfig | None = None,
     ) -> None:
         self.models = dict(models)
+        self.label_config = label_config or load_label_config()
         self.current_exercise: str | None = None
         self.bicep_left = BicepPoseAnalysis("left")
         self.bicep_right = BicepPoseAnalysis("right")
         self.plank = PlankPoseAnalysis(
             self.models.get("plank_model"),
             self.models.get("plank_scaler"),
-            status_names=plank_status_names or PLANK_STATUS,
+            status_names=self.label_config.plank_status,
         )
         self.squat = SquatPoseAnalysis(
             self.models.get("squat_model"),
-            stage_names=squat_stage_names or SQUAT_STAGE,
+            stage_names=self.label_config.squat_stage,
         )
         self.lunge = LungePoseAnalysis(
             self.models.get("lunge_stage_model"),
             self.models.get("lunge_scaler"),
+            stage_names=self.label_config.lunge_stage,
         )
         self.situp = SitupPoseAnalysis()
 
     @classmethod
-    def from_model_dir(cls, model_dir: Path) -> ExerciseDetector:
+    def from_model_dir(
+        cls,
+        model_dir: Path,
+        label_config: LabelConfig | None = None,
+    ) -> ExerciseDetector:
         models = {
             key: load_pickle(model_dir / filename)
             for key, filename in MODEL_FILES.items()
         }
-        return cls(models)
+        return cls(models, label_config=label_config)
 
     @property
     def display_name(self) -> str:

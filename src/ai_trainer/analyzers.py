@@ -366,12 +366,15 @@ class LungePoseAnalysis:
         angle_thresholds: Sequence[float] = (60, 135),
         back_angle_threshold: float = 15,
         prob_threshold: float = 0.8,
+        stage_names: Mapping[str, str] | None = None,
     ) -> None:
         self.stage_model = stage_model
         self.scaler = scaler
         self.angle_thresholds = tuple(angle_thresholds)
         self.back_angle_threshold = back_angle_threshold
         self.prob_threshold = prob_threshold
+        self.stage_names = dict(stage_names or LUNGE_STAGE)
+        # The error model is intentionally not wired into this release.
         self.knee_over_toe_enabled = False
         self.reset()
 
@@ -395,7 +398,7 @@ class LungePoseAnalysis:
         probabilities = _predict_proba(self.stage_model, scaled)
         self.stage_confidence = round(float(np.max(probabilities)), 2)
 
-        mapped_stage = LUNGE_STAGE.get(str(predicted), "")
+        mapped_stage = self.stage_names.get(str(predicted), "")
         if mapped_stage and self.stage_confidence >= self.prob_threshold:
             if mapped_stage == "down" and self.current_stage in {"init", "mid"}:
                 self.counter += 1
