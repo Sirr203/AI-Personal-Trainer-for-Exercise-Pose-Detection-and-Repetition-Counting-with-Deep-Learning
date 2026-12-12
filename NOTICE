@@ -1,0 +1,16 @@
+AI Personal Trainer
+===================
+
+The MIT license in the repository root applies to the main source tree:
+`src/`, `scripts/`, `tests/`, `README.md`, and the documentation.
+
+The archived YOLO variant in `archive/yolo/` is a separate work:
+
+- `archive/yolo/run_model2.py` is the original prototype script.
+- `archive/yolo/best.pt` metadata declares AGPL-3.0.
+- The AGPL-3.0 text is included in `archive/yolo/LICENSE`.
+- This folder is not part of the main installation and is not required to run
+  `python -m ai_trainer`.
+
+Third-party libraries keep their own licenses (TensorFlow, Keras, MediaPipe,
+OpenCV, scikit-learn, NumPy).
