@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from pathlib import Path
 from typing import Any
@@ -56,7 +57,7 @@ def process_video(
         raise RuntimeError(f"could not open video source: {source!r}")
 
     source_fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
-    if source_fps <= 1e-6:
+    if not math.isfinite(source_fps) or source_fps <= 1e-6:
         source_fps = 30.0
     is_camera = isinstance(source, int)
     writer: cv2.VideoWriter | None = None
@@ -80,9 +81,15 @@ def process_video(
             if not ok:
                 break
             frame = transform_frame(frame, rotate=rotate, mirror=mirror)
-            timestamp_s = (
-                time.monotonic() - start_time if is_camera else frame_index / source_fps
-            )
+            if is_camera:
+                timestamp_s = time.monotonic() - start_time
+            else:
+                position_ms = float(capture.get(cv2.CAP_PROP_POS_MSEC) or 0.0)
+                timestamp_s = (
+                    position_ms / 1000.0
+                    if math.isfinite(position_ms) and position_ms > 0.0
+                    else frame_index / source_fps
+                )
 
             rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             rgb.flags.writeable = False
