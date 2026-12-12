@@ -47,7 +47,11 @@ def process_video(
     """Process a video file or camera index and return a run summary."""
     config = label_config or load_label_config()
     action_model_path = model_dir / ACTION_MODEL_FILE
-    action_model = load_action_model(action_model_path)
+    # Forced-exercise runs do not need the action model at all. Skipping the
+    # load keeps --exercise runs fast and avoids TensorFlow on CPU-only hosts.
+    action_model = (
+        None if forced_exercise is not None else load_action_model(action_model_path)
+    )
     if action_model is None and forced_exercise is None:
         raise FileNotFoundError(
             f"action model not found: {action_model_path}. "
