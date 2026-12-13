@@ -265,11 +265,6 @@ labels.json       mapping provenance and feature contracts
 archive/yolo/     archived YOLO experiment (AGPL-3.0; weights are a separate asset)
 ```
 
-## Contributors and acknowledgements
-
-<!-- TODO: fill in contributor names, roles, supervisor, institution, and any data/tooling acknowledgements. -->
-[Contributors and acknowledgements to be completed.]
-
 ## License
 
 The main source tree is licensed under the [MIT License](LICENSE). The archived

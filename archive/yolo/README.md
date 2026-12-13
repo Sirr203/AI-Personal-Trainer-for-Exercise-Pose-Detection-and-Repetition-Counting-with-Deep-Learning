@@ -11,6 +11,8 @@ provenance only. It is **not** part of the main installation.
   this folder before redistributing it.
 - The original script uses paths such as `model/best.pt` and `model/*.pkl`.
   Those paths are historical. Adapt them if you run this archive locally.
+- Comments and console messages in `run_model2.py` were translated from
+  Vietnamese to English; the code paths are unchanged.
 - The stored YOLO validation numbers (precision/recall/mAP) are object-detection
   metrics, not repetition-count accuracy. They are not used in the README.
 

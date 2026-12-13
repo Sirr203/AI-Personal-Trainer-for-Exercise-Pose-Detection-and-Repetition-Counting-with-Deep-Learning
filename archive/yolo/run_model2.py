@@ -16,14 +16,14 @@ warnings.filterwarnings('ignore')
 
 
 class DFLoss(nn.Module):
-    """Lớp DFLoss giả để tương thích ngược."""
+    """Placeholder DFLoss class for backward compatibility."""
     def __init__(self, *args, **kwargs):
         super().__init__()
     def forward(self, preds, targets, *args, **kwargs):
         return torch.tensor(0.0, device=preds.device)
 loss_mod.DFLoss = DFLoss
     
-# --- CÁC THÀNH PHẦN CHUNG VÀ HÀM HỖ TRỢ ---
+# --- Shared components and helper functions ---
 
 mp_drawing = mp.solutions.drawing_utils
 mp_pose = mp.solutions.pose
@@ -42,7 +42,7 @@ def calculate_angle(point1, point2, point3):
     return angleInDeg if angleInDeg <= 180 else 360 - angleInDeg
 
 def calculate_distance(point1, point2):
-    """Tính khoảng cách Euclide giữa 2 điểm."""
+    """Return the Euclidean distance between two points."""
     return np.sqrt((point2[0] - point1[0])**2 + (point2[1] - point1[1])**2)
 
 def extract_keypoints_for_details(results, important_landmarks: list):
@@ -54,7 +54,7 @@ def extract_keypoints_for_details(results, important_landmarks: list):
     return np.array(data).flatten().tolist()
 
 def calculate_vector_angle(vector1, vector2):
-    """Tính góc giữa hai vector (tính bằng độ)."""
+    """Return the angle between two vectors in degrees."""
     dot_product = np.dot(vector1, vector2)
     norms = np.linalg.norm(vector1) * np.linalg.norm(vector2)
     cos_angle = dot_product / norms
@@ -63,10 +63,10 @@ def calculate_vector_angle(vector1, vector2):
     angle_deg = np.degrees(angle_rad)
     return angle_deg
 
-# --- CÁC LỚP PHÂN TÍCH CHI TIẾT CHO TỪNG BÀI TẬP ---
+# --- Per-exercise analyzers ---
 
 class BicepPoseAnalysis:
-    """Phân tích tư thế Bicep Curl và cung cấp feedback với tên lỗi cụ thể."""
+    """Analyze bicep curl form and provide feedback with specific error names."""
     def __init__(self, side: str, stage_down_threshold: float, stage_up_threshold: float,
                  peak_contraction_threshold: float, loose_upper_arm_angle_threshold: float,
                  visibility_threshold: float):
@@ -82,7 +82,7 @@ class BicepPoseAnalysis:
         self.peak_contraction_angle = 1000
         self.feedback = "GOOD" 
         
-        # Thêm biến để theo dõi chu kì hoàn chỉnh
+        # Track whether a full repetition cycle has completed
         self.cycle_completed = False
 
         self.is_visible = True
@@ -112,13 +112,13 @@ class BicepPoseAnalysis:
         shoulder_projection = [self.shoulder[0], 1]
         ground_upper_arm_angle = int(calculate_angle(self.elbow, self.shoulder, shoulder_projection))
 
-        # Logic đếm reps mới: down -> up -> down = 1 rep
+        # Rep-counting logic: down -> up -> down = 1 rep
         if bicep_curl_angle > self.stage_down_threshold:
             if self.stage == "up":
                 if self.peak_contraction_angle >= self.peak_contraction_threshold:
                     self.feedback = "Peak contraction" 
                 self.peak_contraction_angle = 1000
-                # Khi chuyển từ up về down, tăng counter (hoàn thành 1 rep)
+                # Increment the counter when returning from up to down (one rep completed)
                 self.counter += 1
             self.stage = "down"
         elif bicep_curl_angle < self.stage_up_threshold and self.stage == "down":
@@ -131,14 +131,14 @@ class BicepPoseAnalysis:
             self.peak_contraction_angle = bicep_curl_angle
 
 class PlankPoseAnalysis:
-    """Phân tích tư thế Plank sử dụng model và bộ đếm thời gian."""
+    """Analyze plank form with the classifier and a hold timer."""
     def __init__(self, model, scaler):
         self.model = model
         self.scaler = scaler
         self.current_status = "Model not loaded"
         self.confidence = 0.0
         
-        # Thêm bộ đếm thời gian
+        # Hold timer state
         self.timer_running = False
         self.start_time = None
         self.elapsed_time = 0.0
@@ -157,35 +157,35 @@ class PlankPoseAnalysis:
         self.current_status = class_map.get(predicted_class, "Unknown")
         self.confidence = round(np.max(prediction_probability), 2)
         
-        # Logic đếm thời gian
+        # Timer logic
         current_time = time.time()
         
         if self.current_status == "Correct":
             if not self.timer_running:
-                # Bắt đầu đếm thời gian khi tư thế đúng
+                # Start the timer when the form is correct
                 self.timer_running = True
                 self.start_time = current_time
             else:
-                # Cập nhật thời gian đã trôi qua
+                # Update elapsed time
                 self.elapsed_time = current_time - self.start_time
-                self.total_correct_time += 0.033  # Tăng khoảng 1/30 giây mỗi frame
+                self.total_correct_time += 0.033  # Approximate 1/30 s per frame
         else:
             if self.timer_running:
-                # Dừng đếm thời gian khi tư thế sai
+                # Stop the timer when the form is incorrect
                 self.timer_running = False
                 self.elapsed_time = 0.0
         
         return self.current_status, self.confidence, self.elapsed_time, self.total_correct_time
     
     def reset_timer(self):
-        """Reset bộ đếm thời gian."""
+        """Reset the hold timer."""
         self.timer_running = False
         self.start_time = None
         self.elapsed_time = 0.0
         self.total_correct_time = 0.0
 
 class SquatPoseAnalysis:
-    """Phân tích tư thế Squat, bao gồm đếm reps và kiểm tra vị trí chân/đầu gối."""
+    """Analyze squat form, including rep counting and foot/knee placement."""
     def __init__(self, model, prob_threshold_down=0.5, prob_threshold_up=0.5):
         self.model, self.prob_threshold_down, self.prob_threshold_up = model, prob_threshold_down, prob_threshold_up
         self.counter, self.stage, self.class_indices = 0, "up", None
@@ -242,8 +242,8 @@ class SquatPoseAnalysis:
 
 class LungePoseAnalysis:
     """
-    Phân tích tư thế Lunge sử dụng 2 model và logic dựa trên luật để tăng độ ổn định.
-    - Sửa lỗi model nhận nhầm trạng thái "down" thành "init" bằng cách kiểm tra góc gối.
+    Analyze lunge form with two models and rule-based logic for stability.
+    - Correct cases where the model mistakes "down" for "init" by checking knee angles.
     """
     def __init__(self, stage_model, error_model, scaler, 
                  angle_thresholds=[60, 135], 
@@ -257,7 +257,7 @@ class LungePoseAnalysis:
         self.back_angle_threshold = back_angle_threshold
         self.prob_threshold = prob_threshold
         
-        # Ngưỡng góc để xác định một chân có đang gập không (dùng để sửa lỗi model)
+        # Angle threshold for deciding whether a leg is bent (used to correct model errors)
         self.BENT_KNEE_THRESHOLD = 160 
         
         # State variables
@@ -271,7 +271,7 @@ class LungePoseAnalysis:
         self.error_model_confidence = 0.0
 
     def _get_knee_angles(self, results):
-        """Helper: Tính và trả về góc của cả hai đầu gối."""
+        """Return the angle of both knees."""
         landmarks = results.pose_landmarks.landmark
         
         right_hip = [landmarks[mp_pose.PoseLandmark.RIGHT_HIP.value].x, landmarks[mp_pose.PoseLandmark.RIGHT_HIP.value].y]
@@ -299,34 +299,34 @@ class LungePoseAnalysis:
         X = np.array([row])
         X_scaled = self.scaler.transform(X)
 
-        # 1. Dự đoán giai đoạn (init, mid, down)
+        # 1. Predict the stage (init, mid, down)
         stage_predicted_class = self.stage_model.predict(X_scaled)[0]
         stage_prediction_probabilities = self.stage_model.predict_proba(X_scaled)[0]
         stage_confidence = round(stage_prediction_probabilities.max(), 2)
 
-        # 2. <<< CẢI TIẾN: LOGIC SỬA LỖI CHO MODEL >>>
-        # Nếu model dự đoán là "init" với độ tin cậy cao, nhưng thực tế cả 2 gối đều đang gập,
-        # thì khả năng cao đây là trạng thái "down" bị nhận nhầm.
+        # 2. Model-error correction logic
+        # If the model predicts "init" with high confidence but both knees are bent,
+        # it is likely a misclassified "down" state.
         if stage_predicted_class == "I" and stage_confidence >= self.prob_threshold:
             left_knee_angle, right_knee_angle = self._get_knee_angles(results)
-            # Nếu cả hai gối đều gập (góc nhỏ hơn ngưỡng), ta ghi đè dự đoán của model
+            # If both knees are bent (angle below the threshold), override the model prediction
             if left_knee_angle < self.BENT_KNEE_THRESHOLD and right_knee_angle < self.BENT_KNEE_THRESHOLD:
-                stage_predicted_class = "D"  # Ghi đè thành "down"
-                # print("LOG: Model predicted 'init', but overridden to 'down' based on knee angles.") # Dòng debug (tùy chọn)
+                stage_predicted_class = "D"  # Override to "down"
+                # print("LOG: Model predicted 'init', but overridden to 'down' based on knee angles.") # Optional debug line
 
-        # 3. Cập nhật trạng thái và bộ đếm
+        # 3. Update state and counter
         if stage_confidence >= self.prob_threshold:
             if stage_predicted_class == "I":
                 self.current_stage = "init"
             elif stage_predicted_class == "M":
                 self.current_stage = "mid"
             elif stage_predicted_class == "D":
-                # Chỉ tăng bộ đếm khi chuyển từ "init" hoặc "mid" sang "down"
+                # Increment only when moving from "init" or "mid" to "down"
                 if self.current_stage in ["mid", "init"]:
                     self.counter += 1
                 self.current_stage = "down"
 
-        # 4. Kiểm tra lỗi CHỈ khi ở giai đoạn "down"
+        # 4. Check errors only in the "down" stage
         if self.current_stage == "down":
             self.knee_angle_error = self._check_knee_angles(results)
             self.back_posture_error = self._check_back_posture(results)
@@ -369,16 +369,16 @@ class LungePoseAnalysis:
         angle_deviation = calculate_vector_angle(back_vector, vertical_vector)
         return angle_deviation > self.back_angle_threshold
 
-# --- BẮT ĐẦU TÍCH HỢP CLASS SITUPPOSEANALYSIS ---
+# --- Situp analyzer integration ---
 class SitupPoseAnalysis:
     """
-    Phân tích tư thế Situp với các tính năng:
-    - Đếm số lần thực hiện (count)
-    - Phát hiện 2 lỗi sai:
-      1. Lỗi góc lưng (back_angle_error): Không nâng người lên đủ cao
-      2. Lỗi chân không ổn định (leg_stability_error): Chân di chuyển quá nhiều
-    - **Cải tiến**: Tự động xác định bên cơ thể rõ hơn để tính toán,
-      hoạt động tốt với video quay nghiêng.
+    Analyze situp form:
+    - Count repetitions.
+    - Detect two form errors:
+      1. Back-angle error (back_angle_error): the torso is not raised high enough.
+      2. Leg-stability error (leg_stability_error): the legs move too much.
+    - Automatically use the more visible side of the body, which works better
+      with side-view video.
     """
     
     def __init__(self, 
@@ -388,30 +388,30 @@ class SitupPoseAnalysis:
                  leg_movement_threshold=0.05, 
                  visibility_threshold=0.7):
         
-        # Thông số cấu hình
+        # Configuration
         self.up_threshold = up_threshold
         self.down_threshold = down_threshold
         self.back_angle_max_on_up = back_angle_max_on_up
         self.leg_movement_threshold = leg_movement_threshold
         self.visibility_threshold = visibility_threshold
         
-        # Trạng thái đếm
+        # Counting state
         self.counter = 0
         self.stage = "down"
         
-        # Trạng thái lỗi
+        # Error state
         self.back_angle_error = False
         self.leg_stability_error = False
         
-        # Lưu trữ vị trí chân
+        # Knee-position history
         self.previous_knee_positions = []
         self.knee_position_history_size = 10
         
-        # Trạng thái visibility
+        # Visibility state
         self.is_visible = False
         
     def _check_leg_stability_error(self, current_knee_pos):
-        """Kiểm tra lỗi chân không ổn định."""
+        """Check for unstable leg movement."""
         if not current_knee_pos: return False
         
         self.previous_knee_positions.append(current_knee_pos)
@@ -430,7 +430,7 @@ class SitupPoseAnalysis:
 
     def analyze_pose(self, results):
         """
-        Phân tích tư thế situp từ results của MediaPipe.
+        Analyze situp form from MediaPipe results.
         """
         self.is_visible = False
         body_angle = 0
@@ -438,7 +438,7 @@ class SitupPoseAnalysis:
         if results.pose_landmarks:
             landmarks = results.pose_landmarks.landmark
             
-            # 1. Xác định bên nào của cơ thể rõ hơn
+            # 1. Choose the more visible side of the body
             left_shoulder_vis = landmarks[mp_pose.PoseLandmark.LEFT_SHOULDER.value].visibility
             left_hip_vis = landmarks[mp_pose.PoseLandmark.LEFT_HIP.value].visibility
             left_knee_vis = landmarks[mp_pose.PoseLandmark.LEFT_KNEE.value].visibility
@@ -463,7 +463,7 @@ class SitupPoseAnalysis:
                 hip = [landmarks[mp_pose.PoseLandmark.RIGHT_HIP.value].x, landmarks[mp_pose.PoseLandmark.RIGHT_HIP.value].y]
                 knee = [landmarks[mp_pose.PoseLandmark.RIGHT_KNEE.value].x, landmarks[mp_pose.PoseLandmark.RIGHT_KNEE.value].y]
 
-            # 2. Nếu một bên đủ rõ, tiến hành tính toán
+            # 2. Run the analysis if one side is visible enough
             if self.is_visible:
                 body_angle = calculate_angle(shoulder, hip, knee)
                 
@@ -493,13 +493,13 @@ class SitupPoseAnalysis:
         }
     
     def reset_counter(self):
-        """Reset bộ đếm về 0."""
+        """Reset the counter to zero."""
         self.counter = 0
         self.stage = "down"
         self.previous_knee_positions = []
     
     def get_feedback_message(self):
-        """Trả về thông báo feedback dựa trên lỗi hiện tại."""
+        """Return a feedback message for the current errors."""
         if self.back_angle_error and self.leg_stability_error:
             return "Sit up higher & Keep legs stable"
         elif self.back_angle_error:
@@ -510,10 +510,10 @@ class SitupPoseAnalysis:
             return "Good form"
         else:
             return "Body not fully visible"
-# --- KẾT THÚC TÍCH HỢP CLASS SITUPPOSEANALYSIS ---
+# --- End situp analyzer integration ---
 
 
-# --- LỚP ĐIỀU PHỐI CHÍNH ---
+# --- Main coordinator ---
 
 class ExerciseDetector:
     def __init__(self, model_paths):
@@ -596,9 +596,9 @@ def main():
         'lunge_scaler': "model/lunge_input_scaler.pkl"
     }
     
-    # THIẾT LẬP YOLO (thêm sau các định nghĩa path)
+    # Set up YOLO after the path definitions
     device = 'cuda' if torch.cuda.is_available() else 'cpu'
-    print(f"Sử dụng thiết bị: {device}")
+    print(f"Using device: {device}")
     
     yolo_model = YOLO(YOLO_MODEL_PATH)
     yolo_model.model.fuse()
@@ -609,11 +609,11 @@ def main():
         yolo_model.model.half()
 
     yolo_colors = [
-        (255, 0, 0),    # Lớp 0 - Đỏ
-        (0, 255, 0),    # Lớp 1 - Xanh lá
-        (0, 0, 255),    # Lớp 2 - Xanh dương
-        (255, 255, 0),  # Lớp 3 - Vàng
-        (0, 255, 255),  # Lớp 4 - Cyan
+        (255, 0, 0),    # Class 0 - red
+        (0, 255, 0),    # Class 1 - green
+        (0, 0, 255),    # Class 2 - blue
+        (255, 255, 0),  # Class 3 - yellow
+        (0, 255, 255),  # Class 4 - cyan
     ]
     
     #####
@@ -621,7 +621,7 @@ def main():
     FOOT_SHOULDER_RATIO_THRESHOLDS, KNEE_FOOT_RATIO_THRESHOLDS = [1.2, 2.8], {"up": [0.5, 1.0], "down": [0.7, 1.1]}
     
     if not os.path.exists(YOLO_MODEL_PATH):
-        print(f"Lỗi: Không tìm thấy file YOLO model '{YOLO_MODEL_PATH}'.")
+        print(f"Error: YOLO model file not found: '{YOLO_MODEL_PATH}'.")
         return
     
     frame_counter = 0
@@ -631,7 +631,7 @@ def main():
     detector = ExerciseDetector(DETAIL_MODEL_PATHS)
     cap = cv2.VideoCapture(VIDEO_PATH)
     if not cap.isOpened(): 
-        print(f"Lỗi: Không thể mở video/webcam tại '{VIDEO_PATH}'")
+        print(f"Error: cannot open video/webcam at '{VIDEO_PATH}'")
         return
     prev_time = 0
     
@@ -639,19 +639,19 @@ def main():
     output_width, output_height = 1080, 720
     fourcc = cv2.VideoWriter_fourcc(*'mp4v')
     out_writer = cv2.VideoWriter(OUTPUT_VIDEO_PATH, fourcc, input_fps, (output_width, output_height))
-    print(f"Đang lưu video output vào '{OUTPUT_VIDEO_PATH}' với kích thước {output_width}x{output_height}, FPS={input_fps}")
+    print(f"Writing output video to '{OUTPUT_VIDEO_PATH}' at {output_width}x{output_height}, FPS={input_fps}")
     
     with mp_pose.Pose(min_detection_confidence=0.5, min_tracking_confidence=0.5) as pose:
-        # SỬA VÒNG LẶP WHILE - THÊM YOLO DETECTION
-        with torch.no_grad():  # Thêm context manager cho YOLO
+        # Main loop with YOLO detection
+        with torch.no_grad():  # YOLO context manager
             while cap.isOpened():
                 ret, frame = cap.read()
                 if not ret: 
-                    print("Hết video hoặc không thể đọc frame."); break
+                    print("End of video or could not read frame."); break
                 
                 frame = cv2.flip(frame, -1)
                 
-                # THÊM YOLO DETECTION TRƯỚC POSE DETECTION
+                # Run YOLO detection before pose detection
                 yolo_results = yolo_model.predict(
                     source=frame,
                     device=device,
@@ -661,7 +661,7 @@ def main():
                 )[0]
                 
                 if yolo_results.boxes:
-                    # Lấy detection có confidence cao nhất
+                    # Pick the highest-confidence detection
                     best_detection = None
                     best_conf = 0
                     
@@ -675,7 +675,7 @@ def main():
                             
                     
                     if best_detection:
-                        # Map class names từ YOLO sang exercise names
+                        # Map YOLO class names to exercise names
                         exercise_mapping = {
                             'bicep': 'Bicep Curl',
                             'lunge': 'Lunge', 
@@ -706,8 +706,8 @@ def main():
                                                               knee_foot_thresholds=KNEE_FOOT_RATIO_THRESHOLDS, 
                                                               visibility_threshold=VISIBILITY_THRESHOLD)
 
-                    # --- GIAO DIỆN HIỂN THỊ ---
-                    cv2.rectangle(image, (0, 0), (700, 160), (245, 117, 16), -1) # Tăng chiều cao hộp thoại
+                    # --- Overlay ---
+                    cv2.rectangle(image, (0, 0), (700, 160), (245, 117, 16), -1)  # Increase the panel height
                     cv2.putText(image, f"MODE: {detector.current_exercise}", (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
                     cv2.putText(image, f"DETECTED: {current_detected_exercise.upper()} ({detection_confidence:.2f})", (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1, cv2.LINE_AA)
 
@@ -728,11 +728,11 @@ def main():
                     elif detector.current_exercise == "Plank" and analysis_result:
                         status = analysis_result['status']
                         confidence = analysis_result['confidence']
-                        total_time = analysis_result['total_correct_time'] # Lấy giá trị thời gian
-                        # Hiển thị trạng thái (đúng/sai)
+                        total_time = analysis_result['total_correct_time']  # Total correct time
+                        # Show form status
                         color = (0, 255, 0) if status == "Correct" else (0, 0, 255)
                         cv2.putText(image, f"STATUS: {status} ({confidence:.2f})", (10, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
-                        # Hiển thị bộ đếm thời gian
+                        # Show the hold timer
                         cv2.putText(image, f"TIME: {total_time:.1f} s", (350, 85), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
 
                     elif detector.current_exercise == "Squat" and analysis_result:
