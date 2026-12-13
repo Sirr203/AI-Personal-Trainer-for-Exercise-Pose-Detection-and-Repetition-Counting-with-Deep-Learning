@@ -7,7 +7,8 @@ The MIT license in the repository root applies to the main source tree:
 The archived YOLO variant in `archive/yolo/` is a separate work:
 
 - `archive/yolo/run_model2.py` is the original prototype script.
-- `archive/yolo/best.pt` metadata declares AGPL-3.0.
+- `best.pt` is not stored in this repository. It is distributed as a separate
+  release asset whose metadata declares AGPL-3.0.
 - The AGPL-3.0 text is included in `archive/yolo/LICENSE`.
 - This folder is not part of the main installation and is not required to run
   `python -m ai_trainer`.

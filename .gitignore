@@ -18,9 +18,9 @@ outputs/
 Thumbs.db
 .DS_Store
 
-# Model weights are tracked on this prototype branch. The fresh-repo plan
-# moves them to GitHub Releases; do not add new large artifacts accidentally.
-# Uncomment these in the fresh public repository, where weights are release
-# assets rather than source:
-# models/*.keras
-# models/*.pkl
+# Model weights are release assets, not source.
+models/*.keras
+models/*.pkl
+
+# The YOLO weights are a separate AGPL-3.0 release asset.
+archive/yolo/best.pt

@@ -21,8 +21,13 @@ clean directory before the repository is made public.
 | `squat_LR_model.pkl` | 999 | `9e2484843da20e7874d5ff15c92cab46fa4f4bf6d6fbc873d5c1501a5569347b` |
 
 The same values are machine-readable in [`model-checksums.txt`](model-checksums.txt).
-`archive/yolo/best.pt` is **not** a release asset; it stays in the repository
-under AGPL-3.0 unless a separate archive release is approved.
+
+`archive/yolo/best.pt` is a **separate** AGPL-3.0 release asset. Upload it
+separately from the seven MIT model artifacts and verify its own checksum:
+
+| Asset | Bytes | SHA256 |
+| --- | ---: | --- |
+| `best.pt` (AGPL-3.0) | 22,529,187 | `30a3904ef8bc420299329edc5c9751eaabadd6850c30ae310242c7a9c2caa448` |
 
 ## 0. Preconditions
 
@@ -66,6 +71,17 @@ Get-ChildItem ..\model-assets -File |
 `--clobber` only when intentionally replacing an asset **before** publishing.
 Never replace an asset after publishing: publish a new patch release instead.
 
+## 2b. Upload the separate AGPL asset
+
+Upload `best.pt` from its offline location, on its own, so the license boundary
+is explicit:
+
+```powershell
+gh release upload $tag <path-to-best.pt> --repo $repo
+```
+
+Do not mix it into the `models/` download directory used by the main pipeline.
+
 ## 3. Verify the uploaded assets
 
 List what GitHub actually stored:
@@ -75,7 +91,7 @@ gh release view $tag --repo $repo --json assets `
   --jq '.assets[] | [.name, .size] | @tsv'
 ```
 
-Expect exactly seven rows with the sizes from the table above.
+Expect exactly eight rows: the seven model artifacts plus `best.pt`.
 
 Download into a clean directory and compare hashes:
 
@@ -92,14 +108,18 @@ Get-ChildItem $check -File | Sort-Object Name |
     } | Set-Content "$check\actual-checksums.txt"
 
 Compare-Object (Get-Content docs\model-checksums.txt) `
-               (Get-Content "$check\actual-checksums.txt")
+               ((Get-Content "$check\actual-checksums.txt") |
+                   Where-Object { $_ -notmatch '  best\.pt$' })
 # Expect no output.
+
+(Get-FileHash "$check\best.pt" -Algorithm SHA256).Hash.ToLower()
+# Expect 30a3904ef8bc420299329edc5c9751eaabadd6850c30ae310242c7a9c2caa448
 ```
 
-Also confirm the download created exactly seven files:
+Also confirm the download created exactly eight files:
 
 ```powershell
-(Get-ChildItem $check -File).Count   # expect 7
+(Get-ChildItem $check -File).Count   # expect 8
 ```
 
 ## 4. Clean-room install check
@@ -154,7 +174,7 @@ If the repository is already public, verify the assets before announcing it.
 - [ ] The downloaded weights pass the SHA256 comparison from step 3.
 - [ ] CI is green on the tagged commit and on `main`.
 - [ ] The README download commands use the real tag and repository name.
-- [ ] `archive/yolo/best.pt` and `archive/yolo/LICENSE` are present if approved.
+- [ ] The separate `best.pt` AGPL asset downloads and matches its SHA256.
 - [ ] No accuracy, FPS, or form-accuracy claims were added.
 - [ ] The old prototype repository is untouched, or clearly marked as archived.
 

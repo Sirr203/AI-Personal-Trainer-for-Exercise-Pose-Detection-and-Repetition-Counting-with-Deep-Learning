@@ -49,7 +49,7 @@ remain unverified, and the lunge knee-over-toe check is disabled.
 | Plank form classifiers | Three-class frame-level evaluation of form labels | Frame-level random split with likely leakage; test set used during tuning; predicts form labels, not hold duration; no ground-truth form labels outside the archive |
 | Squat stage classifiers | Frame-level stage evaluation | Same leakage and tuning concerns; the stage order used by the package is unverified; no rep-level scoring |
 | Plank and squat sequence check | Ten held-out sequences, five per class, two classes only | Too few sequences to support a claim; only two classes; no rep or duration ground truth; not comparable to the five-class model |
-| Archived YOLO experiment | Object-detection code and weights under `archive/yolo/` | Detection metrics are not repetition counts; the experiment is not used by the canonical pipeline and is licensed separately under AGPL-3.0 |
+| Archived YOLO experiment | Object-detection script under `archive/yolo/`; weights are a separate AGPL-3.0 asset | Detection metrics are not repetition counts; the experiment is not used by the canonical pipeline and is licensed separately under AGPL-3.0 |
 
 The archived numbers are intentionally not repeated here as rows or headline
 figures. They describe classifiers on small, leaky, or mismatched splits, and

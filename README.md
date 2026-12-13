@@ -134,7 +134,17 @@ state so counts never leak across exercises.
 
 ## Model artifacts
 
-The prototype branch keeps weights in `models/`:
+The seven model artifacts are distributed as assets on the `v0.1.0` GitHub
+Release; they are not tracked in Git. From a clone of this repository:
+
+```bash
+mkdir -p models
+gh release download v0.1.0 --pattern "*.keras" --pattern "*.pkl" --dir models
+(cd models && sha256sum -c ../docs/model-checksums.txt)
+```
+
+If `gh` is unavailable, download the same seven files from the release page
+into `models/`. The files are:
 
 ```text
 models/best_model_2307.keras      # action model (Keras 3)
@@ -146,16 +156,15 @@ models/lunge_err_LR_model.pkl     # reserved for the disabled error check
 models/lunge_input_scaler.pkl
 ```
 
-Removed from the main tree: `best_model.keras`, `best_model_fixed.keras`,
-`detect_pose.keras`, and the unused bicep KNN + its scaler.
+The action model is ~104 MB, above GitHub's 100 MB per-file limit. Keeping the
+weights out of Git also keeps clones small, and the model-contract and smoke
+tests skip when `models/` is empty. See
+[`docs/model-checksums.txt`](docs/model-checksums.txt) for the SHA256 values and
+[`docs/release-checklist.md`](docs/release-checklist.md) for the verification
+procedure.
 
-The action model is ~104 MB, above GitHub's 100 MB per-file limit. The fresh
-repository plan moves all weights to a GitHub Release with SHA256 checksums;
-the prototype branch keeps them only so the refactor can be verified locally.
-See [`docs/fresh-repo.md`](docs/fresh-repo.md) for the approval-gated history
-plan, [`docs/model-checksums.txt`](docs/model-checksums.txt) for the full
-SHA256 values, and [`docs/release-checklist.md`](docs/release-checklist.md) for
-the upload and verification procedure. Nothing has been published yet.
+`archive/yolo/best.pt` is a **separate** AGPL-3.0 release asset. It is not part
+of the MIT source tree and is not required by `python -m ai_trainer`.
 
 ## Results: rep counting not evaluated
 
@@ -252,7 +261,7 @@ scripts/
   evaluate_reps.py rep-count evaluation harness
 tests/            unit, contract, and headless smoke tests
 labels.json       mapping provenance and feature contracts
-archive/yolo/     archived YOLO experiment (AGPL-3.0)
+archive/yolo/     archived YOLO experiment (AGPL-3.0; weights are a separate asset)
 ```
 
 ## Contributors and acknowledgements
@@ -263,6 +272,7 @@ archive/yolo/     archived YOLO experiment (AGPL-3.0)
 ## License
 
 The main source tree is licensed under the [MIT License](LICENSE). The archived
-YOLO variant, including `archive/yolo/best.pt`, is a separate work under
-AGPL-3.0; see [`NOTICE`](NOTICE) and [`archive/yolo/LICENSE`](archive/yolo/LICENSE).
+YOLO variant in `archive/yolo/` is a separate work under AGPL-3.0, and its
+`best.pt` weights are distributed as a separate AGPL-3.0 release asset; see
+[`NOTICE`](NOTICE) and [`archive/yolo/LICENSE`](archive/yolo/LICENSE).
 Third-party libraries retain their own licenses.

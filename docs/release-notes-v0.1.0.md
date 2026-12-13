@@ -27,6 +27,7 @@ validated fitness product**.
   exact-match per exercise from a ground-truth CSV. It has only been
   smoke-tested on a synthetic clip; no real evaluation has been run.
 - Archived YOLO experiment under `archive/yolo/` (AGPL-3.0, not installed).
+  `best.pt` is a separate AGPL-3.0 asset; see below.
 
 ## Model assets
 
@@ -70,8 +71,12 @@ fa8c7f04a52748972fd6e630c0e9bbdb6d324068e9ec246cdc021f183b7128df  plank_LR_model
 9e2484843da20e7874d5ff15c92cab46fa4f4bf6d6fbc873d5c1501a5569347b  squat_LR_model.pkl
 ```
 
-`archive/yolo/best.pt` is part of the repository source under AGPL-3.0 and is
-not included here.
+`archive/yolo/best.pt` is a **separate** AGPL-3.0 release asset. It is not part
+of the MIT source tree and is not needed for the main pipeline. Its checksum is:
+
+```text
+30a3904ef8bc420299329edc5c9751eaabadd6850c30ae310242c7a9c2caa448  best.pt
+```
 
 ## Install and run
 

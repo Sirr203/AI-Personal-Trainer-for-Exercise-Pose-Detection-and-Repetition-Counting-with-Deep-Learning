@@ -1,13 +1,14 @@
 # Archived YOLO variant
 
-This folder preserves the YOLO-based prototype (`run_model2.py` + `best.pt`) for
+This folder preserves the YOLO-based prototype script (`run_model2.py`) for
 provenance only. It is **not** part of the main installation.
 
 - The main pipeline uses MediaPipe + the Keras action model.
 - `run_model2.py` needs `ultralytics` and `torch`; neither is listed in the
   root `requirements.txt`.
-- `best.pt` metadata declares **AGPL-3.0**. It is kept out of the MIT-licensed
-  main source tree; see `LICENSE` in this folder before redistributing it.
+- `best.pt` is **not** in this folder. It is distributed as a separate
+  AGPL-3.0 release asset; its metadata declares **AGPL-3.0**. See `LICENSE` in
+  this folder before redistributing it.
 - The original script uses paths such as `model/best.pt` and `model/*.pkl`.
   Those paths are historical. Adapt them if you run this archive locally.
 - The stored YOLO validation numbers (precision/recall/mAP) are object-detection
