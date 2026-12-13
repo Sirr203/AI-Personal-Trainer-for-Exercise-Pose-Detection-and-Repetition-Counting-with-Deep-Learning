@@ -4,10 +4,12 @@ Exercise pose detection and repetition counting with **MediaPipe Pose** and a
 **Keras action classifier**. A video or webcam feed is turned into an annotated
 overlay with per-exercise rep counts, stage feedback, and a JSON run summary.
 
-> **Status: working prototype, not an evaluated product.**
-> No rep-count accuracy has been measured yet. The plank and squat class
-> mappings are still unverified, and the lunge knee-over-toe check is disabled.
-> See [Results: not yet evaluated](#results-not-yet-evaluated).
+> **Project status: completed university capstone prototype.**
+> This repository is a finished capstone snapshot, not an actively developed
+> product. No rep-count accuracy has been measured yet. The plank and squat
+> class mappings are still unverified, and the lunge knee-over-toe check is
+> disabled. See
+> [Results: rep counting not evaluated](#results-rep-counting-not-evaluated).
 
 The canonical pipeline is the Keras + MediaPipe variant. The older YOLO
 experiment is preserved under [`archive/yolo/`](archive/yolo/) for provenance
@@ -155,43 +157,19 @@ plan, [`docs/model-checksums.txt`](docs/model-checksums.txt) for the full
 SHA256 values, and [`docs/release-checklist.md`](docs/release-checklist.md) for
 the upload and verification procedure. Nothing has been published yet.
 
-## Results: not yet evaluated
+## Results: rep counting not evaluated
 
-**No accuracy, precision, recall, F1, or latency numbers are claimed.** The
-project does not have a ground-truth rep-count dataset yet, and the demo video
-only demonstrates that the pipeline runs. The YOLO validation numbers that were
-stored with the old experiment are object-detection metrics and are not
-rep-count accuracy.
+**No accuracy, precision, recall, F1, latency, FPS, or plank-duration numbers
+are claimed for the current `ai_trainer` package.** The project has no
+ground-truth rep-count dataset, and the archived prototype measurements are not
+benchmarks. See [`docs/prototype-results.md`](docs/prototype-results.md) for the
+archive provenance, leakage caveats, and the measurements that were deliberately
+excluded.
 
-The evaluation plan:
-
-1. Record clips for bicep curl, squat, lunge, and situp with varied lighting,
-   camera distance, clothing, body side, rep speed, and correct/incorrect form.
-2. Fill a manifest with one row per clip:
-
-   ```csv
-   clip,exercise,true_reps
-   clips/squat_01.mp4,squat,10
-   clips/curl_01.mp4,bicep_curl,12
-   clips/lunge_01.mp4,lunge,8
-   clips/situp_01.mp4,situp,15
-   ```
-
-3. Run [`scripts/evaluate_reps.py`](scripts/evaluate_reps.py) with the same
-   model directory and orientation flags used for the clips. Relative clip
-   paths in the manifest are resolved from the manifest's directory.
-4. Report **MAE** and **exact-match rate per exercise**, with the number of
-   clips and recording conditions. Bicep curl is scored on the larger of the
-   left/right counts because one arm may be occluded. Plank is a hold timer, not
-   a rep counter, so it needs a separate duration-based evaluation and is not
-   part of the rep manifest.
-5. For form feedback, label form segments and report a confusion matrix
-   separately. That is future work; no such labels exist yet.
-
-The harness itself was smoke-tested on a synthetic zero-rep clip. That verifies
-the plumbing only; it is not an accuracy result. Until real clips are scored,
-treat every count as a prototype output and prefer `--exercise` for
-deterministic demos.
+The harness in [`scripts/evaluate_reps.py`](scripts/evaluate_reps.py) has only
+been smoke-tested on a synthetic zero-rep clip. That verifies plumbing, not
+accuracy. Until real clips are manually annotated and scored, treat every count
+as a prototype output and prefer `--exercise` for deterministic demos.
 
 ## Reliability fixes in P0
 
@@ -248,6 +226,13 @@ time.
 - **Archived YOLO code is AGPL-3.0.** It is not installed by the main
   requirements and may not be relicensed under MIT.
 
+## Future work
+
+- Rep-count evaluation with a manually annotated, clip-level holdout set.
+- A web demo that does not depend on a local webcam.
+- Retraining with clip-level train/validation/test splits and actor separation.
+- Replacing the archived YOLO detector with a permissively licensed detector.
+
 ## Project layout
 
 ```text
@@ -269,6 +254,11 @@ tests/            unit, contract, and headless smoke tests
 labels.json       mapping provenance and feature contracts
 archive/yolo/     archived YOLO experiment (AGPL-3.0)
 ```
+
+## Contributors and acknowledgements
+
+<!-- TODO: fill in contributor names, roles, supervisor, institution, and any data/tooling acknowledgements. -->
+[Contributors and acknowledgements to be completed.]
 
 ## License
 
