@@ -99,7 +99,7 @@ python -m ai_trainer --source clip.mp4 --exercise squat
 
 See the repository README for architecture, CLI flags, the exercise support
 table, limitations, and the evaluation caveats in
-[`docs/prototype-results.md`](docs/prototype-results.md).
+[`docs/prototype-results.md`](https://github.com/Sirr203/AI-Personal-Trainer-for-Exercise-Pose-Detection-and-Repetition-Counting-with-Deep-Learning/blob/main/docs/prototype-results.md).
 
 ## Known limitations
 
