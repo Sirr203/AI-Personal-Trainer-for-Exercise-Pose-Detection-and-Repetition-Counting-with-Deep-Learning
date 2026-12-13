@@ -1,7 +1,8 @@
 # Repository history and release layout
 
 This document records how the published snapshot was prepared. The original
-capstone repository and its working folders were left untouched.
+capstone repository and its working folders were deleted after this clean
+history was verified; this repository is now the authoritative copy.
 
 ## History rewrite (Option B)
 
@@ -17,8 +18,8 @@ per-file limit.
 - All author and committer identities were normalized to the maintainer's
   GitHub noreply address. No private email remains in the history.
 - The rewritten history is small enough for a normal clone; no Git LFS is used.
-- The original repository and an offline bundle of the pre-rewrite branch are
-  kept outside the published repository as a rollback path.
+- The original repository was deleted. The rewritten history in this repository
+  is the authoritative copy.
 
 ## Release assets
 
@@ -70,9 +71,10 @@ paths, private email addresses, or spreadsheet links.
 
 ## Release procedure
 
-Do not publish the repository before the release assets exist and verify. The
-upload, checksum, clean-room, and publish steps are in
-[`release-checklist.md`](release-checklist.md). The tag is `v0.1.0`.
+The release assets were uploaded and their SHA256 values were verified before
+the repository was made public. The upload, checksum, and publish steps are
+recorded in [`release-checklist.md`](release-checklist.md). The clean-room
+install with a real exercise clip was not run. The tag is `v0.1.0`.
 
 If the rewrite must be redone, start from a new clone of the untouched original
 repository and repeat the steps above. Do not rewrite a published tag.

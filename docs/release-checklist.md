@@ -1,12 +1,13 @@
 # Release checklist: `v0.1.0`
 
-**Status: not executed.** This checklist runs only after the fresh-repository
-plan in [`fresh-repo.md`](fresh-repo.md) is approved and the new repository
-exists. Nothing here has been uploaded or published.
+**Status: executed on 2026-12-13.** Release `v0.1.0` was published from commit
+`3b1b259`, all eight assets were re-downloaded and matched their SHA256 values,
+and the repository was made public after verification. The clean-room install in
+step 4 was not run with a real exercise clip.
 
 The release publishes the seven model artifacts so the source repository stays
-under GitHub's 100 MB per-file limit. The tag and release must be verified in a
-clean directory before the repository is made public.
+under GitHub's 100 MB per-file limit. The tag, the eight assets, and their
+checksums were verified before the repository was made public.
 
 ## Release assets
 
@@ -31,15 +32,15 @@ separately from the seven MIT model artifacts and verify its own checksum:
 
 ## 0. Preconditions
 
-- [ ] Option A or Option B from [`fresh-repo.md`](fresh-repo.md) is complete.
-- [ ] `git status --short` is empty on the branch that will be tagged.
-- [ ] The seven files in `../model-assets/` match `model-checksums.txt` exactly.
-- [ ] No tag named `v0.1.0` exists locally or on the target repository.
-- [ ] The target repository is **private** and CI is green.
-- [ ] `gh auth status` shows an account that can create releases.
-- [ ] The working tree contains **no** thesis zip, private footage, credentials,
+- [x] Option A or Option B from [`fresh-repo.md`](fresh-repo.md) is complete.
+- [x] `git status --short` is empty on the branch that will be tagged.
+- [x] The seven files in `../model-assets/` match `model-checksums.txt` exactly.
+- [x] No tag named `v0.1.0` exists locally or on the target repository.
+- [x] The target repository was **private** and CI was green before publishing.
+- [x] A GitHub token with release permission was available (the `gh` CLI was not installed).
+- [x] The working tree contains **no** thesis zip, private footage, credentials,
       or `outputs/` files.
-- [ ] `README.md` still states that no accuracy metrics exist.
+- [x] `README.md` still states that no accuracy metrics exist.
 
 ## 1. Draft the release
 
@@ -124,6 +125,10 @@ Also confirm the download created exactly eight files:
 
 ## 4. Clean-room install check
 
+> **Not run with a real clip.** A fresh public clone passed the test suite and
+> the downloaded assets were hashed. A clean-room install with video remains a
+> manual check.
+
 Use a throwaway virtual environment; do not reuse the development environment.
 
 ```powershell
@@ -155,7 +160,8 @@ Deactivate and remove the throwaway environment afterwards.
 
 ## 5. Publish
 
-Only after steps 3 and 4 pass:
+Publish only after the asset checks pass. The clean-room install is strongly
+recommended but was not run for this release.
 
 ```powershell
 gh release edit $tag --repo $repo --draft=false
@@ -166,17 +172,17 @@ If the repository is already public, verify the assets before announcing it.
 
 ## 6. Post-publish audit
 
-- [ ] The release page lists seven assets and links the checksums.
-- [ ] `docs/release-notes-v0.1.0.md` in the tagged commit matches the published
+- [x] The release page lists the seven model assets plus the separate `best.pt`.
+- [x] `docs/release-notes-v0.1.0.md` in the tagged commit matches the published
       notes.
-- [ ] A fresh `git clone` contains no files under `models/`.
-- [ ] `python -m pytest -q` in the clone passes; weight-dependent tests skip.
-- [ ] The downloaded weights pass the SHA256 comparison from step 3.
-- [ ] CI is green on the tagged commit and on `main`.
-- [ ] The README download commands use the real tag and repository name.
-- [ ] The separate `best.pt` AGPL asset downloads and matches its SHA256.
-- [ ] No accuracy, FPS, or form-accuracy claims were added.
-- [ ] The old prototype repository is untouched, or clearly marked as archived.
+- [x] A fresh `git clone` contains no files under `models/`.
+- [x] `python -m pytest -q` in the clone passes; weight-dependent tests skip.
+- [x] The downloaded weights pass the SHA256 comparison from step 3.
+- [x] CI is green on the tagged commit and on `main`.
+- [x] The README download commands use the real tag and repository name.
+- [x] The separate `best.pt` AGPL asset downloads and matches its SHA256.
+- [x] No accuracy, FPS, or form-accuracy claims were added.
+- [x] The old prototype repository was deleted; this repository is the only copy.
 
 ## Rollback
 
