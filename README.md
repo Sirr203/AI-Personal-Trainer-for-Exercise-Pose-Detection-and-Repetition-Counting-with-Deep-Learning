@@ -231,7 +231,7 @@ time.
 - **No performance claims.** The pipeline decodes and runs inference on every
   frame; webcam frame rate depends on the CPU and is not benchmarked.
 - **Pinned environment.** Python 3.10, TensorFlow 2.16.1, Keras 3.10.0,
-  MediaPipe 0.10.7, and scikit-learn 1.1.2 are the supported versions.
+  MediaPipe 0.10.21, and scikit-learn 1.1.2 are the supported versions.
 - **Archived YOLO code is AGPL-3.0.** It is not installed by the main
   requirements and may not be relicensed under MIT.
 
