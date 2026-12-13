@@ -1,7 +1,8 @@
 # AI Personal Trainer v0.1.0
 
-First public prototype release. This is a research/portfolio snapshot, **not a
-validated fitness product**.
+First prototype release of a completed university capstone project. This is a
+research/portfolio snapshot, **not a validated fitness product**, and it is not
+actively developed.
 
 > **No accuracy claims.** Rep-count accuracy, form-classification accuracy, and
 > frame rate have not been measured against ground truth. The plank form and
@@ -21,8 +22,8 @@ validated fitness product**.
 - P0 reliability fixes: timestamp-based plank timing, state reset on mode
   changes, situp feedback hold window, zero-division guards, and no global
   warning suppression.
-- 59 tests plus a headless smoke test, and a GitHub Actions lint/test workflow
-  that does not download weights.
+- 59 collected tests (56 pass; 3 weight-dependent tests skip when `models/` is
+  empty) and a GitHub Actions lint/test workflow that does not download weights.
 - Rep-count evaluation harness (`scripts/evaluate_reps.py`) reporting MAE and
   exact-match per exercise from a ground-truth CSV. It has only been
   smoke-tested on a synthetic clip; no real evaluation has been run.
@@ -96,8 +97,9 @@ python -m ai_trainer --source clip.mp4 --output outputs/annotated.mp4 --no-displ
 python -m ai_trainer --source clip.mp4 --exercise squat
 ```
 
-See the repository README for architecture, CLI flags, the status table, and
-the evaluation plan.
+See the repository README for architecture, CLI flags, the exercise support
+table, limitations, and the evaluation caveats in
+[`docs/prototype-results.md`](docs/prototype-results.md).
 
 ## Known limitations
 

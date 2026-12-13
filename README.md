@@ -73,7 +73,7 @@ Requires **Python 3.10** (the project is pinned to 3.10 because of the model
 artifacts).
 
 ```bash
-git clone <repository-url>
+git clone https://github.com/Sirr203/AI-Personal-Trainer-for-Exercise-Pose-Detection-and-Repetition-Counting-with-Deep-Learning.git
 cd AI-Personal-Trainer-for-Exercise-Pose-Detection-and-Repetition-Counting-with-Deep-Learning
 python -m venv .venv
 ```
@@ -134,8 +134,9 @@ state so counts never leak across exercises.
 
 ## Model artifacts
 
-The seven model artifacts are distributed as assets on the `v0.1.0` GitHub
-Release; they are not tracked in Git. From a clone of this repository:
+The seven model artifacts are distributed as assets on the
+[`v0.1.0` GitHub Release](https://github.com/Sirr203/AI-Personal-Trainer-for-Exercise-Pose-Detection-and-Repetition-Counting-with-Deep-Learning/releases/tag/v0.1.0);
+they are not tracked in Git. From a clone of this repository:
 
 ```bash
 mkdir -p models
